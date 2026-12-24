@@ -8,7 +8,7 @@ _i32, _u32, _p = C.POINTER(C.c_int32), C.POINTER(C.c_uint32), C.c_void_p
 
 
 def lib(name="ioai"):
-    l = C.CDLL(os.path.join(HERE, name + (".dll" if sys.platform == "win32" else ".so")))
+    l = C.CDLL(os.path.join(HERE, "lib" + name + (".dll" if sys.platform == "win32" else ".so")))
     l.ioai_load.restype, l.ioai_load.argtypes = _p, [C.c_char_p]
     l.ioai_free.argtypes = [_p]
     l.ioai_info.argtypes = [_p, C.c_int]

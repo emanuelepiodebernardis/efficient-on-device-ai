@@ -14,10 +14,18 @@ def windows(name, n, length):
     from transformers import AutoTokenizer
     from datasets import load_dataset
     ds = load_dataset("Salesforce/wikitext", "wikitext-2-raw-v1", split="test")
-    ids = AutoTokenizer.from_pretrained(name)("\n\n".join(ds["text"][:1200]), return_tensors="np").input_ids[0]
-    step = len(ids) // n                                    # spread over the text, non-overlapping
-    assert step >= length, "text too short"
-    return np.stack([ids[i * step:i * step + length] for i in range(n)]).astype(np.int32)
+    t = AutoTokenizer.from_pretrained(name)
+    ids = t("\n\n".join(ds["text"][:1200]), return_tensors="np").input_ids[0]
+    return cut(ids, n, length, t.bos_token_id).astype(np.int32)
+
+
+def cut(ids, n, length, bos):
+    """n windows spread over the text. If the tokenizer starts texts with BOS, every window must: LFM2.5
+    has a perplexity in the thousands without it, and any ratio to that number is meaningless."""
+    head = ids[:1] if ids[0] == bos else ids[:0]
+    ids = ids[len(head):]; step, k = len(ids) // n, length - len(head)
+    assert step >= k, "text too short"
+    return np.stack([np.concatenate([head, ids[i * step:i * step + k]]) for i in range(n)])
 
 
 def fp_reference(name, W, cache, dtype="float32"):

@@ -7,6 +7,7 @@ single Hessian. Nothing here is needed, or used, at run time.
 import numpy as np
 import torch
 from equalize import choose
+from quality import cut
 
 
 
@@ -51,10 +52,9 @@ def calibrate(path, wbits, abits, equalize=True, windows=16, length=512, log=pri
     from datasets import load_dataset
     from transformers import AutoModelForCausalLM, AutoTokenizer
     text = "\n\n".join(load_dataset("Salesforce/wikitext", "wikitext-2-raw-v1", split="train")["text"][:6000])
-    ids = AutoTokenizer.from_pretrained(path)(text, return_tensors="pt").input_ids[0]
+    tok = AutoTokenizer.from_pretrained(path); ids = tok(text, return_tensors="np").input_ids[0]
+    batch = torch.from_numpy(cut(ids, windows, length, tok.bos_token_id).astype(np.int64))
     model = AutoModelForCausalLM.from_pretrained(path, dtype=torch.float32).eval()
-    step = len(ids) // windows
-    batch = torch.stack([ids[w * step:w * step + length] for w in range(windows)])
     first = {}
 
     class Stop(Exception):

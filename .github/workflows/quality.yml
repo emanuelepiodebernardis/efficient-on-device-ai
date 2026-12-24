@@ -1,0 +1,44 @@
+name: quality
+# Perplexity ratio, KL and top-1 agreement against the FP32 model, on real ARM cores.
+# Runs on demand, and whenever this file changes.
+on:
+  workflow_dispatch:
+  push:
+    paths: [.github/workflows/quality.yml]
+permissions:
+  contents: read
+jobs:
+  quality:
+    strategy:
+      fail-fast: false
+      matrix:
+        model:
+          - Qwen/Qwen2.5-0.5B-Instruct
+          - Qwen/Qwen2.5-1.5B-Instruct
+          - Qwen/Qwen3-0.6B
+          - Qwen/Qwen3-1.7B
+          - HuggingFaceTB/SmolLM2-1.7B-Instruct
+          - LiquidAI/LFM2.5-350M-Base
+          - LiquidAI/LFM2.5-1.2B-Base
+        variant: [w8, w8-cal, w4-cal]
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install numpy torch transformers datasets safetensors --extra-index-url https://download.pytorch.org/whl/cpu
+      - run: python engine/build.py
+      - name: convert
+        run: |
+          case ${{ matrix.variant }} in w8) A="--wbits 8";; w8-cal) A="--wbits 8 --calibrate";; w4-cal) A="--wbits 4 --calibrate";; esac
+          python engine/convert.py ${{ matrix.model }} m.ioai $A --abits 8
+          sha256sum m.ioai
+      - run: python engine/quality.py m.ioai ${{ matrix.model }} --windows 16 --len 512 --masks 0,8,31 --json quality.json
+      - name: speed
+        run: |
+          python -c "open('ids.txt','w').write(' '.join(str(100+i) for i in range(64)))"
+          lscpu | grep 'Model name'; for i in 1 2 3; do ./engine/ioai m.ioai ids.txt 64 32 8 2>&1 >/dev/null; done
+      - run: N=$(echo "${{ matrix.model }}-${{ matrix.variant }}" | cut -d/ -f2); mv quality.json $N.json; echo "N=$N" >> $GITHUB_ENV
+      - uses: actions/upload-artifact@v4
+        with: {name: "${{ env.N }}", path: "${{ env.N }}.json"}
