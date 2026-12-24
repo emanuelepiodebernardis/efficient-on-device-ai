@@ -23,7 +23,8 @@ def _set_module(model, name, new):
 
 
 def patch_model(model, nbits=8, per_token=False, smooth=False, alpha=0.5,
-                patch_lm_head=False, verbose=True, skip_modules=None, outlier_k=0):
+                patch_lm_head=False, verbose=True, skip_modules=None, outlier_k=0,
+                norm_per_token=False):
     """
     skip_modules: list of module names or name-prefixes to keep in FP (not patched).
     A module is skipped when its dotted name equals a skip entry exactly, or starts
@@ -45,7 +46,7 @@ def patch_model(model, nbits=8, per_token=False, smooth=False, alpha=0.5,
             _set_module(model, name, QuantLinear(module, nbits, per_token, smooth, alpha, outlier_k))
             n_lin += 1
         elif module.__class__.__name__.endswith("RMSNorm"):
-            _set_module(model, name, QuantRMSNorm(module, nbits))
+            _set_module(model, name, QuantRMSNorm(module, nbits, norm_per_token))
             n_rms += 1
     if verbose:
         print(f"[patch] replaced {n_lin} Linear -> QuantLinear, {n_rms} RMSNorm -> QuantRMSNorm "

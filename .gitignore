@@ -6,3 +6,11 @@ results/tables/*.png
 models/
 *.gguf
 .DS_Store
+
+engine/*.dll
+engine/*.so
+engine/*.exe
+engine/*.o
+engine/ioai
+*.ioai
+!tests/golden/*.ioai

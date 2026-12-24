@@ -44,6 +44,14 @@ def err(a, b):
     return float(rel), float(cos)
 
 
+def err_per_token(a, b):
+    """Cosine per position, first token reported apart: it can hold >99% of the energy of the residual
+    stream, so a pooled cosine stays at 0.999 while every other token is destroyed."""
+    c = torch.nn.functional.cosine_similarity(a[0], b[0], dim=-1)
+    rest = c[1:] if len(c) > 1 else c
+    return {"cos_tok0": float(c[0]), "cos_median": float(rest.median()), "cos_p05": float(rest.quantile(0.05))}
+
+
 def perplexity(model, tok, text):
     inp = tok(text, return_tensors="pt")
     with torch.no_grad():
@@ -58,6 +66,7 @@ def main():
     ap.add_argument("--per-token", action="store_true")
     ap.add_argument("--smooth", action="store_true")
     ap.add_argument("--alpha", type=float, default=0.5)
+    ap.add_argument("--norm-per-token", action="store_true", help="one RMSNorm scale per token")
     ap.add_argument("--patch-lm-head", action="store_true")
     args = ap.parse_args()
 
@@ -73,7 +82,8 @@ def main():
 
     print("Patching to integer ...")
     patch_model(model, nbits=args.nbits, per_token=args.per_token,
-                smooth=args.smooth, alpha=args.alpha, patch_lm_head=args.patch_lm_head)
+                smooth=args.smooth, alpha=args.alpha, patch_lm_head=args.patch_lm_head,
+                norm_per_token=args.norm_per_token)
 
     print("Integer forward ...")
     hs_q = layerwise_hidden(model, tok, text)
@@ -82,9 +92,9 @@ def main():
     rows = []
     for i, (a, b) in enumerate(zip(hs_q, hs_fp)):
         rel, cos = err(a, b)
-        rows.append({"layer": i, "relL2": rel, "cosine": cos})
+        rows.append({"layer": i, "relL2": rel, "cosine": cos, **err_per_token(a, b)})
 
-    tag = f"{args.model}_int{args.nbits}" + ("_pt" if args.per_token else "") + ("_smooth" if args.smooth else "")
+    tag = f"{args.model}_int{args.nbits}" + ("_pt" if args.per_token else "") + ("_smooth" if args.smooth else "") + ("_npt" if args.norm_per_token else "")
     result = {
         "config": vars(args),
         "perplexity_fp": ppl_fp,
@@ -102,6 +112,7 @@ def main():
     print("  layer:  " + "  ".join(f"{rows[i]['layer']:>7d}" for i in sel))
     print("  relL2:  " + "  ".join(f"{rows[i]['relL2']:7.4f}" for i in sel))
     print("  cosine: " + "  ".join(f"{rows[i]['cosine']:7.4f}" for i in sel))
+    print("  cos p05:" + "  ".join(f"{rows[i]['cos_p05']:7.4f}" for i in sel) + "   (per token, first excluded)")
     print(f"  perplexity  FP={ppl_fp:.3f}  INT={ppl_q:.3f}  ratio={result['perplexity_ratio']:.4f}")
     print(f"  saved -> {path}")
 

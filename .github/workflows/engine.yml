@@ -1,0 +1,52 @@
+name: engine
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  exactness:            # same model files, same logits, on x86 and on real ARM cores
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, windows-2022]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install numpy pytest
+      - run: python engine/build.py
+      - run: python -m pytest -q tests/test_golden.py tests/test_ops.py
+  invariance:           # batching, threads, kernels, architectures; undefined behaviour
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install numpy pytest torch transformers safetensors --extra-index-url https://download.pytorch.org/whl/cpu
+      - run: python engine/build.py
+      - run: python -m pytest -q tests/test_engine.py
+      - name: undefined behaviour check
+        run: |
+          gcc -std=gnu11 -O1 -g -fopenmp -DIOAI_SCALAR -fsanitize=undefined -fno-sanitize=alignment -fno-sanitize-recover engine/model.c engine/main.c -o ub
+          for m in tests/golden/*.ioai; do echo "1 2 3 4 5 6 7 8 9" > ids.txt; for a in 0 31; do ./ub $m ids.txt 40 3 $a | tail -1; done; done
+  real-model:           # a full model on ARM: fingerprint must match the one recorded on a Windows laptop
+    runs-on: ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install numpy torch safetensors huggingface_hub --extra-index-url https://download.pytorch.org/whl/cpu
+      - run: python engine/build.py
+      - run: python engine/convert.py Qwen/Qwen2.5-0.5B-Instruct q.ioai
+      - run: |
+          lscpu | grep -iE 'model name|^cpu\(s\)'; sha256sum q.ioai
+          ./engine/ioai q.ioai tests/golden/qwen_prompt.txt 6 | tee out.txt
+          test "$(tail -1 out.txt)" = "$(cat tests/golden/qwen_expected.txt)"
+          ./engine/ioai q.ioai tests/golden/qwen_prompt.txt 100 > /dev/null

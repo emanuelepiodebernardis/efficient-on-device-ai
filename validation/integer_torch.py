@@ -67,12 +67,15 @@ def int_softmax_t(x, nbits, keep=None, out_bits=20):
     return ((e << out_bits) // ss).double() / (1 << out_bits)
 
 
-def int_rmsnorm_t(x, weight, nbits, eps=1e-6):
-    """Integer RMSNorm over last dim (divide-large-by-large). x: (..., H)."""
-    q, s = quantize_t(x, nbits)
+def int_rmsnorm_t(x, weight, nbits, eps=1e-6, per_token=False):
+    """Integer RMSNorm over last dim (divide-large-by-large). x: (..., H).
+
+    per_token=True uses one scale per position. The first token of a sequence can hold >99% of the
+    residual energy; with a per-tensor scale it rounds every other token away at INT8."""
+    q, s = quantize_t(x, nbits, per_token)
     n = x.shape[-1]
     sumsq = (q.to(torch.int64) ** 2).sum(dim=-1, keepdim=True)
-    denom = sumsq + int(round(eps * n / (float(s) * float(s))))
+    denom = sumsq + (eps * n / (s.double() * s.double())).round().to(torch.int64)
     denom = denom.clamp_min(1)
     sd = denom.double().sqrt().floor().to(torch.int64).clamp_min(1)   # integer isqrt (exact for our range)
     sqrtn = math.isqrt(n << (2 * B))
@@ -156,12 +159,13 @@ class QuantLinear(torch.nn.Module):
 
 class QuantRMSNorm(torch.nn.Module):
     """Drop-in replacement for *RMSNorm modules (Llama/Qwen style)."""
-    def __init__(self, rms, nbits=8):
+    def __init__(self, rms, nbits=8, per_token=False):
         super().__init__()
         self.weight = rms.weight.detach().clone()
         self.eps = float(getattr(rms, "variance_epsilon", getattr(rms, "eps", 1e-6)))
         self.nbits = nbits
+        self.per_token = per_token
 
     def forward(self, x):
-        out = int_rmsnorm_t(x, self.weight, self.nbits, self.eps)
+        out = int_rmsnorm_t(x, self.weight, self.nbits, self.eps, self.per_token)
         return out.to(x.dtype)
