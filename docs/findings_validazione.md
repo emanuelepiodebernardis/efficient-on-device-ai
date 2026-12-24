@@ -2,6 +2,8 @@
 
 Nota di accompagnamento al posizionamento del paper. Consolida i risultati degli esperimenti eseguiti finora: spike degli operatori, accumulo end-to-end, stress test realistici. Tutti gli esperimenti usano un riferimento FP in float64 e operatori interamente interi (al runtime solo add/mul/shift/divisione/radice intere) su uno stack LLaMA-style (RMSNorm pre-norm + attention con Softmax + FFN SwiGLU con SiLU).
 
+> **Come leggere questo documento.** Le sezioni 1-11 sono i risultati sintetici originali. Tre conclusioni sono smentite dai modelli veri: "rischio ritirato" (§1), "il per-token quasi non aiuta" (§4) e lo smoothing come rimedio principale (§11). Il collasso viene dal primo token, che i dati sintetici non contenevano. Vale il §12.
+
 ---
 
 ## 1. Sintesi in una riga
@@ -146,3 +148,65 @@ Esiti:
 **Caveat metodologico:** la relL2 non è confrontabile *tra* regimi diversi (i casi con outlier hanno residual stream di norma maggiore che deflaziona l'errore relativo). Il confronto valido è *dentro* lo stesso regime.
 
 **Prossimo passo per il rimedio:** la calibrazione di `s` qui usa le statistiche del batch corrente (oracolo). In Fase 0/1 va sostituita con una calibrazione su prompt reali, e va misurato il costo su edge del rimedio (RQ4 del posizionamento). Su modello reale, verificare se la deriva gaussiana ~0.10 a INT8 si traduce o no in perdita di perplexity/accuratezza sul task — è ciò che conta davvero, non la relL2 del residual stream.
+
+---
+
+## 12. Modelli veri, motore interamente intero (24 dicembre 2026)
+
+Motore C in `engine/`, nessuna virgola mobile a runtime. Qualità su WikiText-2 test, 16 finestre da 512 token (8192 in tutto), contro PyTorch FP32; intervallo al 95% da bootstrap sulle finestre. Calibrazione e scelta dei bit usano solo testo di training. Dati grezzi, con KL e accordo top-1: `results/raw/engine/`.
+
+| Modello | Tutto a 8 bit | **Misto, scelto in automatico** | Ingressi a 15 bit | Tutto a 15 bit | Token/s (misto) |
+|---|---|---|---|---|---|
+| Qwen2.5-0.5B-Instruct | 1,024 [1,018; 1,030] | **1,009 [1,005; 1,013]** | 39, +46% calcolo | 1,005 [1,003; 1,007] | 70 |
+| Qwen2.5-1.5B-Instruct | 1,039 [1,032; 1,047] | **1,006 [1,003; 1,009]** | 113, +100% calcolo | 1,003 [1,001; 1,005] | 32 |
+| Qwen3-0.6B | 1,017 [1,013; 1,021] | **1,010 [1,007; 1,014]** | 35, +20% calcolo | 1,004 [1,002; 1,006] | 66 |
+| Qwen3-1.7B | 1,032 [1,026; 1,039] | **1,009 [1,004; 1,013]** | 83, +73% calcolo | 1,003 [1,000; 1,006] | 30 |
+| SmolLM2-1.7B-Instruct | 1,132 [1,111; 1,151] | **1,011 [1,007; 1,014]** | 50, +56% calcolo | 1,005 [1,003; 1,008] | 36 |
+| LFM2.5-350M-Base | 1,017 [1,012; 1,022] | **1,011 [1,006; 1,016]** | 3, +3% calcolo | 1,004 [1,002; 1,006] | 118 |
+| LFM2.5-1.2B-Base | 1,012 [1,009; 1,016] | **1,009 [1,005; 1,013]** | 8, +6% calcolo | 1,000 [0,999; 1,002] | 51 |
+
+**Che cosa si vede**
+
+- Con la precisione mista tutti e sette i modelli restano entro l'1,1% dal modello FP, e ogni intervallo sta sotto 1,02.
+- **SmolLM2-1.7B**, il gap aperto da giugno: 1,132 tutto a 8 bit, 1,011 misto. L'errore stava nella risoluzione delle attivazioni nei primi strati, non nei pesi.
+- La maschera automatica non è sempre parsimoniosa. LFM2.5 si accontenta di 3-8 ingressi (+3-6% di calcolo). Su Qwen2.5-1.5B la soglia (KL 0,01 su testo di training) non è raggiungibile nemmeno con tutto a 15 bit, quindi lo strumento li accende tutti.
+
+**Calibrazione e pesi a 4 bit** (rapporto di perplexity)
+
+| Modello | 8 bit, senza calibrazione | 8 bit, calibrato | 4 bit GPTQ, attivazioni a 8 | 4 bit GPTQ, attivazioni a 15 |
+|---|---|---|---|---|
+| Qwen2.5-0.5B-Instruct | 1,026 [1,019; 1,034] | 1,022 [1,016; 1,029] | 1,114 [1,095; 1,135] | 1,089 [1,074; 1,107] |
+| Qwen2.5-1.5B-Instruct | 1,045 [1,039; 1,052] | 1,035 [1,027; 1,042] | 1,098 [1,082; 1,116] | 1,062 [1,047; 1,077] |
+| Qwen3-0.6B | 1,025 [1,015; 1,035] | 1,014 [1,009; 1,019] | 1,062 [1,044; 1,081] | 1,054 [1,036; 1,072] |
+| Qwen3-1.7B | 1,010 [0,997; 1,027] | 1,029 [1,016; 1,043] | 1,072 [1,049; 1,096] | 1,047 [1,028; 1,067] |
+| SmolLM2-1.7B-Instruct | 5,467 [1,343; 82,624] | 1,145 [1,123; 1,163] | 1,305 [1,264; 1,342] | 1,095 [1,079; 1,113] |
+| LFM2.5-350M-Base | 1,021 [1,015; 1,027] | 1,018 [1,012; 1,023] | 1,141 [1,117; 1,164] | 1,129 [1,109; 1,149] |
+| LFM2.5-1.2B-Base | 1,011 [1,007; 1,014] | 1,011 [1,007; 1,016] | 1,062 [1,051; 1,073] | 1,052 [1,044; 1,061] |
+
+- L'equalizzazione dei canali non costa nulla a runtime. È decisiva su SmolLM2 e aiuta su altri, ma non sempre: su Qwen3-1.7B e LFM2.5-1.2B il rapporto non migliora, mentre la KL sì.
+- I 4 bit perdono dal 5 al 14%, e il 30% su SmolLM2 con attivazioni a 8. **Su ARM in pratica non sono più veloci** degli 8 bit: servono solo a risparmiare memoria.
+
+**Esattezza.** I modelli di riferimento in `tests/golden/` danno gli stessi logit su x86 Linux, ARM Linux (Neoverse-N2) e Windows, con kernel SIMD e scalare. Per Qwen2.5-0.5B intero, l'impronta ottenuta su un portatile Windows coincide con quella su ARM. Nessun undefined behaviour rilevato da UBSan sui modelli di riferimento.
+
+**Che cosa abbiamo imparato**
+
+- Le chiavi di Qwen2.5 hanno un bias costante fino a 214: a 8 bit costavano da sole circa il 4%. A 12 bit il costo sparisce.
+- Un modello molto rifinito per la chat può avere una perplexity assurda su testo grezzo: LFM2.5-350M arriva a 1470 su WikiText, contro 6 su prosa normale. Qualunque rapporto su quel numero è privo di senso, perciò per LFM2.5 si usano le versioni *Base*.
+
+**Limiti**
+
+- Nessuna misura su Raspberry Pi e nessuna di energia. Neoverse-N2 è un core da server.
+- Nessun confronto di velocità con llama.cpp.
+- Solo perplexity, KL e top-1 su un corpus. Nessun compito, nessun contesto oltre 512 token.
+- La perplexity di modelli con tokenizer diversi non è confrontabile: la tabella dice quanto si perde rispetto all'originale, non quale modello sia migliore.
+- `validation/static_recipe_calib.py`, da cui vengono i numeri di giugno citati nel README, non è nel repository.
+
+## 13. Modelli più recenti
+
+| Modello | Stato | Giudizio |
+|---|---|---|
+| Qwen3 0.6B e 1.7B | Funziona | Il passaggio più naturale da Qwen2.5 |
+| **LFM2.5 350M e 1.2B** | Funziona (convoluzioni causali, tutte intere) | **Il più adatto a questo motore**: perde pochissimo già a 8 bit e il 350M genera a 118 token/s su 4 core |
+| SmolLM3, OLMo | Non provati | Fattibili: cambiano RoPE per strato, o la posizione delle norme |
+| Gemma 3 e 4 | Non provati | Servono GELU, norme aggiuntive e attention a finestra |
+| Qwen3.5 | Non provato | Attention lineare ricorrente: lo stato accumula gli errori di arrotondamento. È la domanda di ricerca più interessante, e la più rischiosa |

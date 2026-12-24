@@ -1,10 +1,8 @@
 name: quality
 # Perplexity ratio, KL and top-1 agreement against the FP32 model, on real ARM cores.
-# Runs on demand, and whenever this file changes.
+# Runs on demand only: it takes up to an hour.
 on:
   workflow_dispatch:
-  push:
-    paths: [.github/workflows/quality.yml]
 permissions:
   contents: read
 jobs:

@@ -1,10 +1,8 @@
 name: budget
 # Which inputs need 15 bits: chosen on train text, measured on test text.
-# Runs on demand, and whenever this file changes.
+# Runs on demand only: it takes up to an hour.
 on:
   workflow_dispatch:
-  push:
-    paths: [.github/workflows/budget.yml]
 permissions:
   contents: read
 jobs:

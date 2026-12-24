@@ -8,7 +8,19 @@ Inferenza LLM **a soli interi**, dal token ai logit, per hardware economico. Il 
 
 Un decoder in C senza virgola mobile a runtime, che dà **gli stessi logit bit per bit** su x86, ARM e Windows, con qualunque numero di thread.
 
-<!-- TABELLA -->
+Rapporto di perplexity rispetto al modello FP32 (1 = identico; tra parentesi l'intervallo al 95%). Pesi a 8 bit, 8192 token di WikiText-2 test, generazione su 4 core ARM Neoverse-N2.
+
+| Modello | Tutto a 8 bit | **Misto, scelto in automatico** | Ingressi a 15 bit | Tutto a 15 bit | Token/s (misto) |
+|---|---|---|---|---|---|
+| Qwen2.5-0.5B-Instruct | 1,024 [1,018; 1,030] | **1,009 [1,005; 1,013]** | 39, +46% calcolo | 1,005 [1,003; 1,007] | 70 |
+| Qwen2.5-1.5B-Instruct | 1,039 [1,032; 1,047] | **1,006 [1,003; 1,009]** | 113, +100% calcolo | 1,003 [1,001; 1,005] | 32 |
+| Qwen3-0.6B | 1,017 [1,013; 1,021] | **1,010 [1,007; 1,014]** | 35, +20% calcolo | 1,004 [1,002; 1,006] | 66 |
+| Qwen3-1.7B | 1,032 [1,026; 1,039] | **1,009 [1,004; 1,013]** | 83, +73% calcolo | 1,003 [1,000; 1,006] | 30 |
+| SmolLM2-1.7B-Instruct | 1,132 [1,111; 1,151] | **1,011 [1,007; 1,014]** | 50, +56% calcolo | 1,005 [1,003; 1,008] | 36 |
+| LFM2.5-350M-Base | 1,017 [1,012; 1,022] | **1,011 [1,006; 1,016]** | 3, +3% calcolo | 1,004 [1,002; 1,006] | 118 |
+| LFM2.5-1.2B-Base | 1,012 [1,009; 1,016] | **1,009 [1,005; 1,013]** | 8, +6% calcolo | 1,000 [0,999; 1,002] | 51 |
+
+L'obiettivo del progetto era ≤ 1,02. Vale anche per SmolLM2-1.7B, che a giugno era rimasto a 1,1–1,4. Dettagli in `docs/findings_validazione.md` §12.
 
 **Limiti:** nessuna misura su Raspberry Pi né di energia. L'ARM provato è un server (Neoverse-N2, 4 core), più veloce di un Pi. La qualità è misurata solo su WikiText-2, 8192 token per modello.
 

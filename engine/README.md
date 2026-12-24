@@ -9,8 +9,9 @@ La conseguenza utile è l'**esattezza**: gli stessi byte del modello danno gli s
 ```bash
 pip install numpy torch transformers datasets safetensors
 python engine/build.py                                        # serve gcc
-python engine/convert.py Qwen/Qwen2.5-0.5B-Instruct q.ioai --calibrate --abits 8
-python engine/quality.py q.ioai Qwen/Qwen2.5-0.5B-Instruct --masks 0,8,31
+python engine/convert.py Qwen/Qwen2.5-0.5B-Instruct q.ioai --calibrate
+python engine/budget.py q.ioai Qwen/Qwen2.5-0.5B-Instruct    # sceglie gli ingressi a 15 bit e li salva nel file
+python engine/quality.py q.ioai Qwen/Qwen2.5-0.5B-Instruct --masks=-1,0,31
 ./engine/ioai q.ioai ids.txt 64                               # genera e stampa l'impronta dei logit
 ```
 
@@ -18,7 +19,7 @@ python engine/quality.py q.ioai Qwen/Qwen2.5-0.5B-Instruct --masks 0,8,31
 
 - `--calibrate`: equalizzazione dei canali su testo di *training*; con `--wbits 4` anche GPTQ. Minuti od ore di CPU, secondo il modello.
 - `--wbits 4`: pesi dei layer a 4 bit, gruppi da 32. Gli embedding restano a 8.
-- `--abits N`: quali ingressi usano 15 bit invece di 8. Somma di 1 = q/k/v, 2 = uscita dell'attention, 4 = gate/up, 8 = down_proj, 16 = lm_head. 0 = tutto a 8, 31 = tutto a 15. Si cambia anche a runtime.
+- `--abits N`: quali ingressi usano 15 bit invece di 8. Somma di 1 = q/k/v, 2 = uscita dell'attention, 4 = gate/up, 8 = down_proj, 16 = lm_head. 0 = tutto a 8, 31 = tutto a 15. Si cambia anche a runtime. `budget.py` lo decide strato per strato.
 
 Architetture: LLaMA (compresa la RoPE di Llama 3), Qwen2, Qwen3, LFM2 / LFM2.5.
 
