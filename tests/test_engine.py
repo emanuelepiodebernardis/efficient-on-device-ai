@@ -1,6 +1,6 @@
 """Whole-model invariants on a small random model, so no download is needed: the logits must not depend on
 batching, thread count or kernel, for every architecture variant and weight format."""
-import json, os, subprocess, sys
+import copy, json, os, subprocess, sys
 import numpy as np
 import pytest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -41,12 +41,18 @@ def test_invariance(model, mask):
 
 
 def test_tracks_float_model(model):
-    m, f, bits = model; e = Engine(f); e.abits(31)
+    """against the float model holding the same quantized weights, so what is left is the engine's own error"""
+    from convert import quant4
+    m, f, bits = model; e = Engine(f); e.abits(31); m = copy.deepcopy(m)
     with torch.inference_mode():
+        for n, p in m.model.layers.named_parameters() if bits == 4 else ():
+            if p.dim() == 2:
+                u, g, q = quant4(p.numpy())
+                p.copy_(torch.from_numpy((q * (g * u[:, None])[..., None]).reshape(p.shape)))
         r = m(torch.tensor([IDS])).logits[0].double().numpy()
     x = e.forward(IDS, "all") / 65536
     cos = (x * r).sum(1) / np.linalg.norm(x, axis=1) / np.linalg.norm(r, axis=1)     # per token, never pooled
-    assert cos.min() > (0.99 if bits == 8 else 0.8), cos.min()
+    assert cos.min() > 0.99, cos.min()
     e.close()
 
 
