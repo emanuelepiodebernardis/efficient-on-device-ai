@@ -4,6 +4,8 @@ Documento "indipendente" (non cambia coi risultati): definisce il gap, il contri
 
 ---
 
+> **Da rivedere (24 dicembre 2026).** Il gap del §1 e il "prima pipeline" del §4 non reggono più: altri progetti eseguono già LLM a soli interi, uno anche su Raspberry Pi 5 (vedi `reports/LLM interi su hardware edge.md`). Ciò che resta difendibile: un motore intero a 8 e 4 bit su più famiglie di modelli, con uscite identiche bit per bit tra architetture (`engine/`, risultati in `findings_validazione.md` §12). Le RQ2 e RQ4 richiedono ancora misure su Pi. Il testo sotto è quello originale.
+
 ## 1. Il gap, in una frase
 
 > L'inferenza LLM *interamente intera* (operatori non-lineari inclusi) è stata dimostrata preservare l'accuratezza **solo su GPU da datacenter**, mentre i deployment su edge usano quantizzazione dei soli pesi con non-linearità in floating-point: nessuno ha **deployato e misurato con rigore** una pipeline interamente intera su hardware edge economico reale, né caratterizzato **dove** il divario di accuratezza a INT8 sotto attivazioni con outlier si paga in latenza ed energia.

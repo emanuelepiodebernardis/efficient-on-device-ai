@@ -56,6 +56,14 @@ def test_tracks_float_model(model):
     e.close()
 
 
+def test_stored_mask(model, tmp_path):
+    f = tmp_path / "x.ioai"; raw = bytearray(open(model[1], "rb").read())
+    raw[88:96] = b"\1\0\0\0" + bytes([8, 0, 5, 16]); f.write_bytes(raw)          # three layers, then the head
+    a, b = Engine(str(f)), Engine(model[1]); b.abits(0); b.abits(8, 0); b.abits(5, 2); b.abits(16, 3)
+    assert np.array_equal(a.forward(IDS, "all"), b.forward(IDS, "all"))
+    a.close(); b.close()
+
+
 def test_thread_count(model):
     code = ("import sys,hashlib,json;sys.path.insert(0,sys.argv[1]);from ioai import Engine;e=Engine(sys.argv[2]);"
             "print(hashlib.sha256(e.forward(json.loads(sys.argv[3]),'all').tobytes()).hexdigest())")

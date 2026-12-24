@@ -10,7 +10,7 @@ int main(int c, char **v) {
     ioai *m = ioai_load(v[1]); FILE *f = fopen(v[2], "r");
     if (!m || !f) { fprintf(stderr, "cannot open model or ids\n"); return 2; }
     int ctx = ioai_info(m, 3), V = ioai_info(m, 0), n = 0, ng = atoi(v[3]), ch = c > 4 ? atoi(v[4]) : 0;
-    if (c > 5) ioai_set_abits(m, -1, atoi(v[5]));
+    if (c > 5 && atoi(v[5]) >= 0) ioai_set_abits(m, -1, atoi(v[5]));
     int32_t *t = malloc(4 * (size_t)ctx), *l = malloc(4 * (size_t)V); uint8_t st[64] = {0};
     while (n < ctx && fscanf(f, "%d", &t[n]) == 1) n++;
     if (ch < 1) ch = n;

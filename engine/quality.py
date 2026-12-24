@@ -77,7 +77,8 @@ def main():
     e = Engine(a.model); out = {"fp_ppl": float(np.exp(ref[2].mean())), "tokens": int(W.size), "runs": {}}
     print(f"FP ppl {out['fp_ppl']:.3f} on {W.size} tokens | kernel {e.kernel}")
     for m in map(int, a.masks.split(",")):
-        e.abits(m); t = time.time(); r = score(e, W, ref); out["runs"][m] = r
+        if m >= 0: e.abits(m)                   # -1: the mask stored in the file, so it must come first
+        t = time.time(); r = score(e, W, ref); out["runs"][m] = r
         print(f"A15 mask {m:2d}: ppl ratio {r['ratio']:.4f} [{r['lo']:.4f}, {r['hi']:.4f}]  KL {r['kl']:.4f}  top1 {r['top1']:.3f}"
               f"  peak|residual| {e.peak_residual:.0f}  {time.time() - t:.1f}s", flush=True)
     if a.json:

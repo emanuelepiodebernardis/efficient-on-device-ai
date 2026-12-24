@@ -5,6 +5,7 @@
 #include "kernels.h"
 #include "ops.h"
 #include <stdio.h>
+#include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
 #ifdef _WIN32
@@ -28,7 +29,7 @@ typedef struct {
     uint32_t eps_m; int32_t eps_e;  /* rms_norm_eps * dim * 2^(2*res_f) */
     int32_t qknorm; uint32_t qeps_m; int32_t qeps_e;            /* Qwen3: RMSNorm on each q and k head */
     int32_t conv_k; uint32_t conv_mask[2];                      /* LFM2: taps, and which layers are convolutions */
-    int32_t pad[42];
+    int32_t lab_on; uint8_t lab[164];                           /* optional activation mask for each layer, then the head */
 } hdr_t;
 
 typedef struct { int rows, cols, bits; int64_t bstride; int32_t e; const uint32_t *sw; const int32_t *bias; const int8_t *w; int32_t *sum; } lin_t;
@@ -425,6 +426,8 @@ ffn:
     for (int i = 0; i < h->n_layers; i++) if (m->L[i].conv && (m->L[i].cv.e >= 0 || m->L[i].cv.e < -62)) { fprintf(stderr, "ioai: bad convolution scale\n"); ioai_free(m); return 0; }
     if (m->emb.bits != 8) { fprintf(stderr, "ioai: embeddings must be 8 bit\n"); ioai_free(m); return 0; }
     memset(m->ab, h->abits, h->n_layers + 1);
+    if (h->lab_on == 1 && h->n_layers < (int)sizeof h->lab) memcpy(m->ab, h->lab, h->n_layers + 1);
+    _Static_assert(offsetof(hdr_t, lab_on) == 88 && sizeof(hdr_t) == 256, "file format");
     uint64_t kv = (uint64_t)h->n_layers * h->n_kv * h->ctx; int w = h->ffn > qd ? h->ffn : qd; if ((h->conv_k ? 3 * d : d) > w) w = h->conv_k ? 3 * d : d;
     for (int i = 0; i < h->n_layers; i++) if (m->L[i].conv) m->L[i].hist = zal(4ull * h->ctx * d);
     m->kc = zal(2 * kv * h->head_dim); m->qu = zal(sizeof(sc_t) * CHUNK * h->n_heads); m->vc = zal(kv * h->head_dim); m->ks = zal(kv * sizeof(sc_t)); m->vs = zal(kv * sizeof(sc_t));

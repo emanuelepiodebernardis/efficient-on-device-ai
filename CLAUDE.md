@@ -4,9 +4,11 @@
 Programma di ricerca **Efficient On-Device AI**: inferenza LLM *interamente intera* (operatori non-lineari inclusi) su hardware edge economico, con validazione rigorosa e misure reali, finalizzato a un paper systems/measurement. Tesi: *quanto si può abbassare la precisione mantenendo il modello utile, e quanto costa davvero in latenza/energia su un dispositivo da pochi euro?*
 
 ## Struttura
+- `engine/` — **motore C a soli interi** (LLaMA, Qwen2/3, LFM2), convertitore, misure di qualità, applicazioni. Leggere `engine/README.md`. Qualunque modifica all'aritmetica cambia le impronte in `tests/golden/`: si rigenerano solo se il cambiamento è voluto.
+- `tests/` — `test_golden.py` e `test_ops.py` (solo NumPy + gcc), `test_engine.py` (serve torch).
 - `intops/` — operatori interi validati (NumPy): `quantize`, `int_softmax`, `int_rmsnorm`, `int_silu`, `int_linear`, più lo stack LLaMA-style sintetico. **Codice di riferimento, non modificare la logica senza rieseguire gli esperimenti.**
 - `experiments/` — i quattro esperimenti sintetici già validati (spike, accumulation, realistic_stress, smoothing).
-- `validation/` — harness PyTorch per modelli reali (HF). **Codice non ancora eseguito in autoria**: va girato e rifinito qui dove HF è raggiungibile.
+- `validation/` — harness PyTorch per modelli reali (HF). Eseguito a giugno 2026; superato dal motore per i risultati finali.
 - `bench/` — scheletro per le misure su edge (Pi). Si completa sul dispositivo.
 - `docs/` — roadmap, piano operativo Fase 0-1, posizionamento del paper, nota dei findings.
 - `prompts/` — prompt numerati per eseguire le fasi di test.
@@ -19,12 +21,14 @@ Programma di ricerca **Efficient On-Device AI**: inferenza LLM *interamente inte
 - Numeri precisi in `docs/findings_validazione.md`.
 
 ## Cosa è APERTO (richiede modelli reali / hardware)
-1. **Validazione su modello reale** (prompt 02): rifare errore-vs-profondità su un LLM addestrato; **domanda chiave: la deriva INT8 si traduce in perdita di perplexity?**
-2. Sweep dello smoothing su modello reale (prompt 03).
-3. Baseline e misure su edge / Pi (prompt 04).
+1. ~~Validazione su modello reale~~: fatta, vedi `docs/findings_validazione.md` §12.
+2. **Misure su Raspberry Pi** (latenza ed energia, contro llama.cpp): nessuna finora.
+3. Valutazione su compiti, oltre alla perplexity.
 
 ## Caveat noti (da rispettare e dichiarare)
-- L'attention softmax è lasciata in FP nella prima passata di validazione (vedi `validation/integer_patch.py`). Integrarla è una seconda passata.
+- In `validation/` softmax, SiLU e attention sono in FP; nel motore sono intere.
+- **Mai un cosine calcolato sull'intero tensore**: il primo token può contenere oltre il 99% dell'energia e nascondere la distruzione degli altri. Usare il cosine per token, posizione 0 a parte.
+- Ogni finestra di valutazione deve iniziare con BOS se il tokenizer lo aggiunge; controllare sempre che la perplexity FP sia sensata prima di leggere un rapporto.
 - I pattern sintetici non sostituiscono le attivazioni emergenti reali: per questo serve il prompt 02.
 - `relL2` non è confrontabile *tra* regimi con norme diverse del residual stream; confrontare *dentro* lo stesso regime.
 

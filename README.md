@@ -1,10 +1,21 @@
 # Efficient On-Device AI
 
-Inferenza LLM con i **matmul interamente interi (INT8)** su hardware edge economico — progetto di ricerca finalizzato a un paper systems/measurement.
+Inferenza LLM **a soli interi**, dal token ai logit, per hardware economico. Il motore è in [`engine/`](engine/README.md); il resto del repo è il percorso di ricerca che ci ha portato lì.
 
 **Tesi:** quanto si può abbassare la precisione mantenendo il modello utile, e quanto costa in latenza/energia. La risposta, in breve: i matmul (calcolo dominante) possono stare in INT8; la precisione più alta serve solo sulle RMSNorm e su pochi canali outlier delle attivazioni.
 
-## Stato e risultato principale
+## Il motore (dicembre 2026)
+
+Un decoder in C senza virgola mobile a runtime, che dà **gli stessi logit bit per bit** su x86, ARM e Windows, con qualunque numero di thread.
+
+<!-- TABELLA -->
+
+**Limiti:** nessuna misura su Raspberry Pi né di energia. L'ARM provato è un server (Neoverse-N2, 4 core), più veloce di un Pi. La qualità è misurata solo su WikiText-2, 8192 token per modello.
+
+## Il percorso: diagnosi e ricetta di giugno 2026
+
+*Questa parte descrive la versione PyTorch in `validation/`. Il motore ne eredita la diagnosi, ma non ha bisogno di canali tenuti in FP.*
+
 
 - **INT16 è lossless** (perplexity ratio ~1.0038 su Qwen2.5-0.5B) ed è la **rete sicura** del progetto.
 - **L'INT8 naive collassa** perché la quantizzazione **per-tensor INT8 delle RMSNorm** non regge i **canali outlier** delle attivazioni (massive activations) — *non* per il cambio di base di un singolo blocco, come ipotizzato inizialmente. La severità del collasso scala con quanto l'outlier è concentrato.
@@ -26,20 +37,19 @@ python -m validation.error_vs_depth --model qwen2.5-0.5b --nbits 16
 python -m validation.error_vs_depth --model qwen2.5-0.5b --nbits 8
 
 # Ricetta deployable + sweep (norme INT16 + isolamento canali, statico vs dinamico)
-python -m validation.static_recipe_calib                      # qwen2.5-0.5b
-python -m validation.static_recipe_calib --model qwen2.5-1.5b
-python -m validation.static_recipe_calib --model auto-cross   # cross-famiglia (Llama->SmolLM2->OLMo)
+# il driver `validation/static_recipe_calib.py` non è mai stato caricato nel repo: i suoi numeri non sono riproducibili da qui
 ```
 
 ## Struttura del repo
 
 ```
+engine/                       # motore C a soli interi, convertitore, misure, applicazioni
+tests/                        # conformità, invarianza, modelli di riferimento
 validation/
   integer_torch.py            # operatori interi Torch (QuantLinear, QuantRMSNorm, ...)
   integer_patch.py            # patcher HF: parametri skip_modules, outlier_k, outlier_idx_map
   load_model.py               # caricamento modelli + fallback cross-famiglia
   error_vs_depth.py           # driver base: errore per strato + perplexity
-  static_recipe_calib.py      # ricetta deployable, model-agnostic, sweep statico/auto-K/dinamico
   ...                         # altri driver di sweep e diagnosi
 results/raw/                  # JSON dei risultati (evidenza numerica)
 docs/                         # documenti di progetto, handoff, findings
@@ -51,4 +61,4 @@ Per il percorso completo, la diagnosi dettagliata e il piano, vedi `docs/` — i
 
 ## Caveat
 
-La softmax dell'attention è ancora in FP nella passata corrente; l'integrazione intera è prevista come passata successiva. I matmul interi sono valutati via float64 degli operandi interi (esatti per le magnitudini in gioco).
+In `validation/` la softmax dell'attention resta in FP; nel motore è intera. In `validation/` i matmul interi sono valutati via float64 degli operandi interi (esatti per le magnitudini in gioco).
